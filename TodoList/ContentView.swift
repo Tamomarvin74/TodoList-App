@@ -2,87 +2,158 @@
 //  ContentView.swift
 //  TodoList
 //
-//  Created by Tamo Marvin Achiri   on 8/25/25.
+//  Created by Tamo Marvin Achiri on 8/25/25.
 //
 
 import SwiftUI
 import CoreData
 
 struct ContentView: View {
-    @Environment(\.managedObjectContext) private var viewContext
-
-    @FetchRequest(
-        sortDescriptors: [NSSortDescriptor(keyPath: \Item.timestamp, ascending: true)],
-        animation: .default)
-    private var items: FetchedResults<Item>
-
+     
+    @Environment(\.managedObjectContext) var moc
+     
+    @FetchRequest(sortDescriptors: [SortDescriptor(\.timestamp, order: .reverse)]) var tasks: FetchedResults<TaskItem>
+    
+    
+    @State private var newTaskTitle = ""
+    
+ 
+   
+    @State private var selectedTask: TaskItem? = nil
+    
+    
+    @State private var isShowingEditSheet = false
+    
     var body: some View {
         NavigationView {
-            List {
-                ForEach(items) { item in
-                    NavigationLink {
-                        Text("Item at \(item.timestamp!, formatter: itemFormatter)")
-                    } label: {
-                        Text(item.timestamp!, formatter: itemFormatter)
+            VStack {
+                 HStack {
+                    TextField("Enter new task", text: $newTaskTitle)
+                        .textFieldStyle(RoundedBorderTextFieldStyle())
+                      .padding(.leading)
+                    
+                    Button("Add") {
+                        guard !newTaskTitle.isEmpty else { return }
+                        let newTask = TaskItem(context: moc)
+                        newTask.title = newTaskTitle
+                        newTask.timestamp = Date()
+                        
+                        newTask.taskDescription = ""
+                        
+                        do {
+                            try moc.save()
+                            newTaskTitle = ""
+                        } catch {
+                            print("Error saving new task: \(error.localizedDescription)")
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .padding(.trailing)
+                }
+                
+                 List {
+                    ForEach(tasks, id: \.self) { task in
+                       
+                        Button {
+                            self.selectedTask = task
+                            self.isShowingEditSheet = true
+                        } label: {
+                            Text(task.title ?? "Untitled Task")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .onDelete { index in
+                        
                     }
                 }
-                .onDelete(perform: deleteItems)
+                .navigationTitle("My-Do List")
+                 
+                .sheet(item: $selectedTask) { task in
+                    EditTaskView(task: task)
+                }
             }
+        }
+    }
+ 
+    func deleteTask(offsets: IndexSet) {
+        for index in offsets {
+            let taskToDelete = tasks[index]
+            moc.delete(taskToDelete)
+        }
+        
+        do {
+            try moc.save()
+        } catch {
+            print("Error deleting task: \(error.localizedDescription)")
+        }
+    }
+}
+
+ 
+ struct EditTaskView: View {
+     @Environment(\.managedObjectContext) var moc
+    
+     @Environment(\.dismiss) var dismiss
+    
+     @State var task: TaskItem
+    
+     @State private var editedTitle: String
+     @State private var editedDescription: String
+    
+    init(task: TaskItem) {
+        self._task = State(initialValue: task)
+        self._editedTitle = State(initialValue: task.title ?? "")
+        
+        self._editedDescription = State(initialValue:  task.taskDescription ?? "")
+    }
+    
+    var body: some View {
+        NavigationView {
+            VStack(alignment: .leading, spacing: 15) {
+               Text("Title")
+                    .font(.headline)
+                TextField("Edit task title", text: $editedTitle)
+                    .textFieldStyle(.roundedBorder)
+                
+                Text("Description")
+                    .font(.headline)
+                TextEditor(text:  $editedDescription)
+                    .frame(height: 200)
+                    .border(Color.gray, width:  1)
+                
+                 Button("Save Changes") {
+                    updateTask()
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .navigationTitle("Edit Task")
             .toolbar {
-#if os(iOS)
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    EditButton()
-                }
-#endif
-                ToolbarItem {
-                    Button(action: addItem) {
-                        Label("Add Item", systemImage: "plus")
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        dismiss()
                     }
                 }
             }
-            Text("Select an item")
         }
     }
-
-    private func addItem() {
-        withAnimation {
-            let newItem = Item(context: viewContext)
-            newItem.timestamp = Date()
-
-            do {
-                try viewContext.save()
-            } catch {
-                // Replace this implementation with code to handle the error appropriately.
-                // fatalError() causes the application to generate a crash log and terminate. You should not use this function in a shipping application, although it may be useful during development.
-                let nsError = error as NSError
-                fatalError("Unresolved error \(nsError), \(nsError.userInfo)")
-            }
-        }
-    }
-
-    private func deleteItems(offsets: IndexSet) {
-        withAnimation {
-            offsets.map { items[$0] }.forEach(viewContext.delete)
-
-            do {
-                try viewContext.save()
-            } catch {
-                // Replace this implementation with code to handle the error appropriately.
-                // fatalError() causes the application to generate a crash log and terminate. You should not use this function in a shipping application, although it may be useful during development.
-                let nsError = error as NSError
-                fatalError("Unresolved error \(nsError), \(nsError.userInfo)")
-            }
+    
+     func updateTask() {
+         task.title = editedTitle
+         task.taskDescription = editedDescription
+        
+         do {
+            try moc.save()
+        } catch {
+            print("Error updating task: \(error.localizedDescription)")
         }
     }
 }
 
-private let itemFormatter: DateFormatter = {
-    let formatter = DateFormatter()
-    formatter.dateStyle = .short
-    formatter.timeStyle = .medium
-    return formatter
-}()
 
-#Preview {
-    ContentView().environment(\.managedObjectContext, PersistenceController.preview.container.viewContext)
+
+#Preview{
+    ContentView()
 }
+                      
